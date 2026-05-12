@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>OncoVision AI | Diagnóstico de Cáncer de Mama</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <meta name="description" content="Plataforma de IA para clasificación de cáncer de mama - OncoVision AI">
 <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -60,7 +61,19 @@ td{padding:8px 12px;font-size:13px;color:#94a3b8;border-bottom:1px solid #111827
 .info-box h5{color:#818cf8;margin-bottom:8px}
 .info-box p{font-size:13px;color:#94a3b8}
 .warn-box{background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.2);border-radius:12px;padding:14px;margin-top:12px;font-size:13px;color:#fbbf24}
-@media(max-width:768px){.app{flex-direction:column}.sidebar{width:100%;height:auto;position:relative;flex-direction:row;flex-wrap:wrap;padding:16px}.grid2,.grid2b,.about-grid{grid-template-columns:1fr}.charts-row{grid-template-columns:1fr}}
+.upload-zone{border:2px dashed #1e293b;border-radius:20px;padding:48px;text-align:center;cursor:pointer;transition:border-color .2s;margin-bottom:24px}
+.upload-zone:hover{border-color:#818cf8}
+.upload-zone .icon{font-size:40px;margin-bottom:12px}
+.upload-zone .txt{font-size:16px;color:#475569}
+.upload-zone .sub{font-size:13px;color:#1e293b;margin-top:6px}
+.batch-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:20px 0}
+.results-table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
+.results-table th{background:#0d1424;color:#64748b;padding:10px 14px;text-align:left;border-bottom:1px solid #1e293b;font-size:11px;letter-spacing:1px;text-transform:uppercase}
+.results-table td{padding:10px 14px;border-bottom:1px solid #111827;color:#94a3b8}
+.results-table tr:hover td{background:rgba(129,140,248,.05)}
+.dl-btn{background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:none;border-radius:10px;padding:12px 24px;font-weight:600;font-size:14px;cursor:pointer;margin-top:16px;transition:all .25s}
+.dl-btn:hover{box-shadow:0 0 20px rgba(16,185,129,.4);transform:translateY(-2px)}
+@media(max-width:768px){.app{flex-direction:column}.sidebar{width:100%;height:auto;position:relative;flex-direction:row;flex-wrap:wrap;padding:16px}.grid2,.grid2b,.about-grid{grid-template-columns:1fr}.charts-row{grid-template-columns:1fr}.batch-metrics{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
@@ -72,6 +85,7 @@ td{padding:8px 12px;font-size:13px;color:#94a3b8;border-bottom:1px solid #111827
       <div class="logo-sub">AI CLINICAL PLATFORM · v3.1</div>
     </div>
     <button class="nav-btn active" onclick="showPage('diagnostico',this)">🏠&nbsp;&nbsp;Diagnóstico</button>
+    <button class="nav-btn" onclick="showPage('batch',this)">📦&nbsp;&nbsp;Batch CSV</button>
     <button class="nav-btn" onclick="showPage('acerca',this)">ℹ️&nbsp;&nbsp;Acerca de</button>
     <hr class="divider">
     <div class="section-label">Configuración</div>
@@ -112,6 +126,20 @@ td{padding:8px 12px;font-size:13px;color:#94a3b8;border-bottom:1px solid #111827
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- PAGE: BATCH -->
+    <div id="page-batch" class="page">
+      <div class="page-label">Módulo de Procesamiento Masivo</div>
+      <h2>Predicción por Lotes (CSV)</h2>
+      <hr class="divider">
+      <div class="upload-zone" id="dropZone" onclick="document.getElementById('csvInput').click()" ondragover="event.preventDefault()" ondrop="handleDrop(event)">
+        <div class="icon">📂</div>
+        <div class="txt">Arrastra tu CSV aquí o haz clic para seleccionar</div>
+        <div class="sub">Las columnas deben corresponder a las 30 características WDBC (o incluir columna diagnosis_real)</div>
+      </div>
+      <input type="file" id="csvInput" accept=".csv" style="display:none" onchange="handleFile(this.files[0])">
+      <div id="batchResults"></div>
     </div>
 
     <!-- PAGE: ACERCA -->
@@ -160,6 +188,7 @@ td{padding:8px 12px;font-size:13px;color:#94a3b8;border-bottom:1px solid #111827
 <script>
 // ── MODEL DATA (embedded from trained sklearn model) ──
 const MODEL = {
+  featureNames: ["mean radius","mean texture","mean perimeter","mean area","mean smoothness","mean compactness","mean concavity","mean concave points","mean symmetry","mean fractal dimension","radius error","texture error","perimeter error","area error","smoothness error","compactness error","concavity error","concave points error","symmetry error","fractal dimension error","worst radius","worst texture","worst perimeter","worst area","worst smoothness","worst compactness","worst concavity","worst concave points","worst symmetry","worst fractal dimension"],
   coef: [0.3149277216007991,0.3247985299488249,0.30499987942975504,0.3916004359491975,0.17100778386127424,-0.6539790147386261,0.8470911014450038,0.9860227344020065,-0.09537908663150105,-0.29018118469063753,1.3589741617391757,-0.2528490461299205,0.6485533498631137,1.024645649150924,0.2627621621605556,-0.7459742719535288,-0.13069425614758748,0.35256023618403504,-0.30237032408501424,-0.6810872396250367,1.0570888804608587,1.3547619771350128,0.8231169388634394,1.016346598028998,0.5889612976519877,-0.04252740154975874,0.845929743573094,0.9522673495672476,0.8611120589150375,0.5580594299344382],
   intercept: 0.22522825279107767,
   mean: [14.127291739894563,19.28964850615117,91.96903339191566,654.8891036906857,0.096360281195079,0.10434098418277686,0.08879931581722322,0.048919145869947236,0.181161862917399,0.06279760984182778,0.4051720562390161,1.2168534270650269,2.8660592267135288,40.33707908611603,0.007040978910369071,0.025478138840070306,0.031893716344463946,0.011796137082601056,0.020542298769771532,0.0037949038664323383,16.269189806678394,25.677223198594014,107.2612126537786,880.5831282952545,0.13236859402460469,0.25426504393673144,0.27218848330404205,0.11460622319859404,0.29007557117750454,0.08394581722319855],
@@ -175,6 +204,94 @@ function predict(features){
   let z = MODEL.intercept + scaled.reduce((acc,v,i) => acc + v*MODEL.coef[i], 0);
   let pMal = sigmoid(z);
   return { pMal, pBen: 1-pMal };
+}
+
+// ── BATCH PROCESSING ──
+function handleDrop(e){
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if(file && file.name.endsWith('.csv')) handleFile(file);
+}
+
+function handleFile(file){
+  if(!file) return;
+  document.getElementById('dropZone').innerHTML = `<div class="icon">⏳</div><div class="txt">Procesando ${file.name}...</div>`;
+  Papa.parse(file, {
+    header: true,
+    dynamicTyping: true,
+    skipEmptyLines: true,
+    complete: function(res){ runBatch(res.data, res.meta.fields); }
+  });
+}
+
+function runBatch(rows, fields){
+  const LABEL_COLS = ['diagnosis','diagnosis_real','label','target','class','etiqueta'];
+  const labelCol = fields.find(f => LABEL_COLS.includes(f.toLowerCase()));
+  const numCols = fields.filter(f => f !== labelCol);
+  const results = [];
+  let malCount = 0;
+  const threshold = parseFloat(document.getElementById('threshold').value);
+
+  rows.forEach((row, idx) => {
+    // Build feature vector from model mean, fill with CSV values where available
+    let features = [...MODEL.mean];
+    MODEL.featureNames.forEach((fn, i) => {
+      const col = numCols.find(c => c.toLowerCase().replace(/ /g,'_') === fn.replace(/ /g,'_') || c.toLowerCase() === fn.toLowerCase());
+      if(col && row[col] !== null && !isNaN(row[col])) features[i] = row[col];
+    });
+    // If CSV has 30 numeric columns in order, use them directly
+    if(numCols.length >= 30){
+      numCols.slice(0,30).forEach((c,i) => { if(row[c] !== null && !isNaN(row[c])) features[i] = row[c]; });
+    }
+    const {pMal, pBen} = predict(features);
+    const isMal = pMal >= threshold;
+    if(isMal) malCount++;
+    const real = labelCol ? row[labelCol] : '';
+    results.push({idx:idx+1, real, diag: isMal?'MALIGNO':'BENIGNO', pMal, pBen, estado: isMal?'🔴':'🟢'});
+  });
+
+  const avgConf = results.reduce((s,r) => s + Math.max(r.pMal, r.pBen), 0) / results.length;
+  const benCount = results.length - malCount;
+
+  let tableRows = results.map(r => `
+    <tr>
+      <td>${r.estado}</td>
+      <td>#${r.idx}</td>
+      <td><span class="badge ${r.diag==='MALIGNO'?'badge-red':'badge-green'}">${r.diag}</span></td>
+      <td>${(r.pMal*100).toFixed(1)}%</td>
+      <td>${(r.pBen*100).toFixed(1)}%</td>
+      <td>${r.real || '—'}</td>
+    </tr>`).join('');
+
+  const csvData = results.map(r => `${r.idx},${r.diag},${(r.pMal*100).toFixed(1)}%,${(r.pBen*100).toFixed(1)}%,${r.real||''}`).join('\n');
+  const csvHeader = 'Paciente,Diagnóstico,P(Maligno),P(Benigno),Real\n';
+  const blob = new Blob([csvHeader+csvData], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+
+  document.getElementById('batchResults').innerHTML = `
+    <div class="batch-metrics">
+      <div class="metric-card"><div class="metric-val">${results.length}</div><div class="metric-lbl">Total Procesados</div></div>
+      <div class="metric-card"><div class="metric-val" style="color:#ef4444">${malCount}</div><div class="metric-lbl">Malignos detectados</div></div>
+      <div class="metric-card"><div class="metric-val" style="color:#10b981">${benCount}</div><div class="metric-lbl">Benignos</div></div>
+      <div class="metric-card"><div class="metric-val">${(avgConf*100).toFixed(1)}%</div><div class="metric-lbl">Confianza promedio</div></div>
+    </div>
+    <h4 style="color:#f1f5f9;margin-bottom:8px">Resultados por Paciente</h4>
+    <div style="overflow-x:auto">
+    <table class="results-table">
+      <thead><tr><th>Estado</th><th>Paciente</th><th>Diagnóstico</th><th>P(Maligno)</th><th>P(Benigno)</th><th>Real</th></tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>
+    </div>
+    <a href="${url}" download="reporte_oncovision.csv"><button class="dl-btn">📥 Descargar reporte completo</button></a>
+    <button class="analyze-btn" style="margin-top:12px;background:linear-gradient(135deg,#334155,#1e293b)" onclick="resetBatch()">🔄 Cargar otro archivo</button>
+  `;
+}
+
+function resetBatch(){
+  document.getElementById('dropZone').innerHTML = `<div class="icon">📂</div><div class="txt">Arrastra tu CSV aquí o haz clic para seleccionar</div><div class="sub">Las columnas deben corresponder a las 30 características WDBC (o incluir columna diagnosis_real)</div>`;
+  document.getElementById('dropZone').style.display='flex';
+  document.getElementById('batchResults').innerHTML='';
+  document.getElementById('csvInput').value='';
 }
 
 function showPage(id, btn){
